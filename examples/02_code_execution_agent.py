@@ -24,7 +24,7 @@ from core.policies import AgentSpec, CodeActPolicy, McpPolicy
 def main():
     # Uses fast model for code execution
     spec = AgentSpec(
-        model_id="minimax/minimax-m3",
+        model_id="deepseek-v4-flash",
         codeact=CodeActPolicy(enabled=True),
         mcp=McpPolicy(enabled=False),
     )
@@ -33,7 +33,7 @@ def main():
 
     # Simple code execution
     agent.print_response(
-        "How many r in strawbery, build a code for that specific task using syntax or execution base approach",
+        "What is the best approach for building a secure RAG system using LlamaIndex",
         stream=True,
     )
 
