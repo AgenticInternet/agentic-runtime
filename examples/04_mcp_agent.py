@@ -24,7 +24,7 @@ from core.policies import AgentSpec, CodeActPolicy, McpPolicy
 
 async def main():
     spec = AgentSpec(
-        model_id="z-ai/glm-4.7",
+        model_id="z-ai/glm-5.2",
         codeact=CodeActPolicy(enabled=False),
         mcp=McpPolicy(
             enabled=True,

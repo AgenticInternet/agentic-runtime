@@ -60,10 +60,10 @@ def main():
     ]
 
     # Create team specification
-    # Uses advanced model for complex team coordination: x-ai/grok-code-fast-1
+    # Uses advanced model for complex team coordination: x-ai/grok-4.5
     spec = AgentSpec(
         name="research_team",
-        model_id="x-ai/grok-code-fast-1",
+        model_id="x-ai/grok-4.5",
         team=TeamPolicy(
             enabled=True,
             members=members,

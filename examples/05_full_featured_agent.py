@@ -29,9 +29,9 @@ from core.policies import (
 
 
 def main():
-    # Uses advanced model for complex tasks: x-ai/grok-code-fast-1
+    # Uses advanced model for complex tasks: x-ai/grok-4.5
     spec = AgentSpec(
-        model_id="x-ai/grok-code-fast-1",
+        model_id="x-ai/grok-4.5",
         user_id="demo_user_1",
         session_id="demo_session_0012",
         context=ContextPolicy(

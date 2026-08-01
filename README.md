@@ -42,7 +42,7 @@ uv sync --extra dev
 ```python
 from core import build_agent, AgentSpec
 
-# Defaults: OpenRouter provider + google/gemini-3-flash-preview model
+# Defaults: OpenRouter provider + google/gemini-3.6-flash model
 agent = build_agent(AgentSpec())
 agent.print_response("What is the capital of France?", stream=True)
 ```
@@ -56,7 +56,7 @@ from core.policies import ModelProviderPolicy
 # Direct OpenAI
 openai_agent = build_agent(
     AgentSpec(
-        model_id="gpt-4o",
+        model_id="gpt-5.6-terra",
         model_provider=ModelProviderPolicy(provider="openai"),
     )
 )
@@ -144,7 +144,7 @@ from core.policies import CodeActPolicy, ModelProviderPolicy, SystemPromptPolicy
 agent = build_agent(
     AgentSpec(
         name="coding_agent",
-        model_id="anthropic/claude-sonnet-4",
+        model_id="anthropic/claude-sonnet-5",
         model_provider=ModelProviderPolicy(provider="openrouter"),
         codeact=CodeActPolicy(
             enabled=True,
@@ -188,7 +188,7 @@ from core import (
 
 spec = AgentSpec(
     name="my_agent",
-    model_id="google/gemini-3-flash-preview",
+    model_id="google/gemini-3.6-flash",
 
     # Model provider
     model_provider=ModelProviderPolicy(

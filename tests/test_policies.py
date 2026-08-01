@@ -366,7 +366,7 @@ class TestAgentSpec:
     def test_default_values(self):
         spec = AgentSpec()
         assert spec.version == "0.2.0"
-        assert spec.model_id == "google/gemini-3-flash-preview"
+        assert spec.model_id == "google/gemini-3.6-flash"
         assert spec.user_id == "user"
 
     def test_requires_model_id(self):
@@ -406,17 +406,20 @@ class TestAgentSpec:
 class TestPresets:
     def test_create_basic_spec(self):
         spec = create_basic_spec()
+        assert spec.model_id == "google/gemini-3.6-flash"
         assert spec.codeact.enabled is False
         assert spec.mcp.enabled is False
 
     def test_create_codeact_spec(self):
         spec = create_codeact_spec(max_iterations=10)
+        assert spec.model_id == "google/gemini-3.6-flash"
         assert spec.codeact.enabled is True
         assert spec.codeact.max_iterations == 10
         assert spec.system_prompt.template == "codeact"
 
     def test_create_research_spec(self):
         spec = create_research_spec(knowledge_sources=["https://docs.example.com"])
+        assert spec.model_id == "z-ai/glm-5.2"
         assert spec.knowledge.enabled is True
         assert spec.reasoning.enabled is True
         assert len(spec.knowledge.content_sources) == 1
@@ -436,6 +439,7 @@ class TestPresets:
             allow_write=True,
             allow_git_write=False,
         )
+        assert spec.model_id == "anthropic/claude-sonnet-5"
         assert spec.coding.enabled is True
         assert spec.coding.workspace_root == "/tmp/project"
         assert spec.coding.allow_write is True
@@ -604,11 +608,11 @@ class TestAgentSpecPortability:
 
     def test_spec_with_openai_provider(self):
         spec = AgentSpec(
-            model_id="gpt-4o",
+            model_id="gpt-5.6-terra",
             model_provider=ModelProviderPolicy(provider="openai"),
         )
         assert spec.model_provider.provider == "openai"
-        assert spec.model_id == "gpt-4o"
+        assert spec.model_id == "gpt-5.6-terra"
 
     def test_spec_with_ollama_provider(self):
         spec = AgentSpec(

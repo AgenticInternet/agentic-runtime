@@ -46,7 +46,7 @@ def _github_branch() -> str:
     return os.getenv("GITHUB_REPO_BRANCH", "main")
 
 
-def create_sandbox_coding_agent(model_id: str = "anthropic/claude-sonnet-4"):
+def create_sandbox_coding_agent(model_id: str = "anthropic/claude-sonnet-5"):
     """Create a coding agent that executes through the runtime's Daytona policy."""
     spec = AgentSpec(
         name="agentic_coding_agent",

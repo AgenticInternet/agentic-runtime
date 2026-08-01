@@ -218,7 +218,7 @@ def main(
 
     spec = AgentSpec(
         name="xlsx_skill_agent",
-        model_id="z-ai/glm-5",
+        model_id="z-ai/glm-5.2",
         codeact=CodeActPolicy(enabled=False),
         skills=SkillsPolicy(enabled=True, paths=[str(skill_path)]),
     )

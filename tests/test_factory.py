@@ -287,16 +287,16 @@ class TestModelResolution:
         assert spec.model_provider.provider == "openrouter"
 
     def test_resolve_model_openrouter(self):
-        model = _resolve_model("google/gemini-3-flash-preview", "openrouter")
+        model = _resolve_model("google/gemini-3.6-flash", "openrouter")
         assert model is not None
-        assert model.id == "google/gemini-3-flash-preview"
+        assert model.id == "google/gemini-3.6-flash"
 
     def test_resolve_model_unknown_provider_raises(self):
         with pytest.raises(ValueError, match="Unknown model provider"):
             _resolve_model("test-model", cast(Any, "nonexistent_provider"))
 
     def test_resolve_model_propagates_kwargs(self):
-        model = _resolve_model("gpt-4o", "openrouter", api_key="test-key")
+        model = _resolve_model("openai/gpt-5.6-terra", "openrouter", api_key="test-key")
         assert model is not None
 
     def test_all_registry_entries_have_valid_format(self):
@@ -309,14 +309,14 @@ class TestModelResolution:
 
     def test_build_agent_with_explicit_provider(self):
         spec = AgentSpec(
-            model_id="google/gemini-3-flash-preview",
+            model_id="google/gemini-3.6-flash",
             model_provider=ModelProviderPolicy(provider="openrouter"),
             codeact=CodeActPolicy(enabled=False),
             mcp=McpPolicy(enabled=False),
         )
         agent = build_agent(spec)
         assert agent is not None
-        assert getattr(agent.model, "id", None) == "google/gemini-3-flash-preview"
+        assert getattr(agent.model, "id", None) == "google/gemini-3.6-flash"
 
     def test_resolve_db_creates_nested_parent_directory(self, tmp_path):
         db_file = tmp_path / "nested" / "state" / "agents.db"

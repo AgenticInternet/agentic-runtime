@@ -22,9 +22,9 @@ from core.policies import AgentSpec, CodeActPolicy, McpPolicy
 
 
 def main():
-    # Uses useful model for data tasks: z-ai/glm-4.7
+    # Uses current model for data tasks: z-ai/glm-5.2
     spec = AgentSpec(
-        model_id="z-ai/glm-4.7",
+        model_id="z-ai/glm-5.2",
         codeact=CodeActPolicy(enabled=True, max_iterations=10),
         mcp=McpPolicy(enabled=False),
     )

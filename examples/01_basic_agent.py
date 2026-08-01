@@ -19,7 +19,7 @@ from core.policies import AgentSpec, CodeActPolicy, McpPolicy
 
 
 def main():
-    # Uses default model: google/gemini-3-flash-preview
+    # Uses default model: google/gemini-3.6-flash
     spec = AgentSpec(
         codeact=CodeActPolicy(enabled=False),
         mcp=McpPolicy(enabled=False),

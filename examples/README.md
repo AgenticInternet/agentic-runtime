@@ -17,10 +17,11 @@ cp .env.example .env
 
 | Tier | Model ID | Use Case |
 |------|----------|----------|
-| Default | `google/gemini-3-flash-preview` | Fast, basic tasks |
-| Useful | `z-ai/glm-4.7` | Data analysis, conversations |
-| Advanced | `x-ai/grok-code-fast-1` | Complex workflows, coding |
-| Alt | `minimax/minimax-m2.1` | Code execution, conversations |
+| Default | `google/gemini-3.6-flash` | Fast, basic tasks |
+| Useful | `z-ai/glm-5.2` | Data analysis, research |
+| Advanced | `x-ai/grok-4.5` | Complex workflows, teams |
+| Coding | `anthropic/claude-sonnet-5` | Agentic coding |
+| Alt | `minimax/minimax-m3` | Code execution, conversations |
 
 ## Examples
 

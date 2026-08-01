@@ -22,9 +22,9 @@ from core.policies import AgentSpec, CodeActPolicy, ContextPolicy
 
 
 def main():
-    # Uses useful model for conversations: minimax/minimax-m2.1
+    # Uses current MiniMax model for conversations: minimax/minimax-m3
     spec = AgentSpec(
-        model_id="minimax/minimax-m2.1",
+        model_id="minimax/minimax-m3",
         user_id="interactive_user",
         session_id="interactive_session",
         context=ContextPolicy(

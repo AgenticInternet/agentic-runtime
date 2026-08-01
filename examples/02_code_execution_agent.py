@@ -24,7 +24,7 @@ from core.policies import AgentSpec, CodeActPolicy, McpPolicy
 def main():
     # Uses fast model for code execution
     spec = AgentSpec(
-        model_id="minimax/minimax-m2.1",
+        model_id="minimax/minimax-m3",
         codeact=CodeActPolicy(enabled=True),
         mcp=McpPolicy(enabled=False),
     )

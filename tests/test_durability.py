@@ -718,6 +718,7 @@ class TestFactoryDurability:
 
     def test_create_durable_coding_spec_preset(self):
         spec = create_durable_coding_spec()
+        assert spec.model_id == "anthropic/claude-sonnet-5"
         assert spec.durability.enabled is True
         assert spec.coding.enabled is True
         assert spec.name == "durable_coding_agent"

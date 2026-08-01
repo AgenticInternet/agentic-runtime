@@ -588,7 +588,7 @@ class AgentSpec(BaseModel):
     description: Optional[str] = None
 
     # Model configuration
-    model_id: str = Field(default="google/gemini-3-flash-preview", min_length=1)
+    model_id: str = Field(default="google/gemini-3.6-flash", min_length=1)
     model_provider: ModelProviderPolicy = Field(default_factory=ModelProviderPolicy)
 
     # Session management
@@ -652,7 +652,7 @@ class AgentSpec(BaseModel):
 # =============================================================================
 
 
-def create_basic_spec(model_id: str = "google/gemini-3-flash-preview") -> AgentSpec:
+def create_basic_spec(model_id: str = "google/gemini-3.6-flash") -> AgentSpec:
     """Create a basic agent spec with minimal configuration."""
     return AgentSpec(
         model_id=model_id,
@@ -662,7 +662,7 @@ def create_basic_spec(model_id: str = "google/gemini-3-flash-preview") -> AgentS
 
 
 def create_codeact_spec(
-    model_id: str = "google/gemini-3-flash-preview",
+    model_id: str = "google/gemini-3.6-flash",
     max_iterations: int = 6,
 ) -> AgentSpec:
     """Create an agent spec optimized for code execution."""
@@ -679,7 +679,7 @@ def create_codeact_spec(
 
 
 def create_research_spec(
-    model_id: str = "z-ai/glm-4.7",
+    model_id: str = "z-ai/glm-5.2",
     knowledge_sources: Optional[List[str]] = None,
 ) -> AgentSpec:
     """Create an agent spec optimized for research tasks."""
@@ -711,7 +711,7 @@ def create_team_spec(
 
 
 def create_coding_spec(
-    model_id: str = "anthropic/claude-sonnet-4",
+    model_id: str = "anthropic/claude-sonnet-5",
     workspace_root: str = ".",
     enable_codeact: bool = True,
     allow_write: bool = True,
@@ -757,7 +757,7 @@ def create_coding_spec(
 
 
 def create_durable_coding_spec(
-    model_id: str = "anthropic/claude-sonnet-4",
+    model_id: str = "anthropic/claude-sonnet-5",
     workspace_root: str = ".",
     journal_db_file: Optional[str] = None,
     allow_write: bool = True,

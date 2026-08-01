@@ -43,10 +43,10 @@ class MovieList(BaseModel):
 
 def main():
     # Create spec with structured output
-    # Uses useful model: z-ai/glm-4.7
+    # Uses current model: z-ai/glm-5.2
     spec = AgentSpec(
         name="movie_recommender",
-        model_id="z-ai/glm-4.7",
+        model_id="z-ai/glm-5.2",
         codeact=CodeActPolicy(enabled=False),
     ).with_output_schema(MovieList)
 

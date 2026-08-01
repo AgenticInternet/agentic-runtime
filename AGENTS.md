@@ -126,7 +126,7 @@ uv run python examples/09_agentic_coding_agent.py --repo https://github.com/owne
 from core import build_agent, AgentSpec, CodeActPolicy
 
 spec = AgentSpec(
-    model_id="anthropic/claude-sonnet-4",
+    model_id="anthropic/claude-sonnet-5",
     codeact=CodeActPolicy(enabled=True),
 )
 agent = build_agent(spec)
