@@ -25,6 +25,7 @@ from .durability import (
     RunState,
     build_durable_tool_hook,
 )
+from .models import resolve_model_id
 from .policies import AgentRole, AgentSpec, ModelProvider
 from .prompts.system import build_system_prompt
 from .tools.coding import build_coding_tools
@@ -50,6 +51,7 @@ _PROVIDER_REGISTRY: Dict[ModelProvider, tuple[str, str]] = {
     "ollama": ("agno.models.ollama", "Ollama"),
     "groq": ("agno.models.groq", "Groq"),
     "deepseek": ("agno.models.deepseek", "DeepSeek"),
+    "moonshot": ("agno.models.moonshot", "MoonShot"),
     "mistral": ("agno.models.mistral", "MistralChat"),
     "xai": ("agno.models.xai", "xAI"),
 }
@@ -81,7 +83,7 @@ def _resolve_model(model_id: str, provider: ModelProvider = "openrouter", **kwar
             f"Module '{module_path}' has no class '{class_name}' "
             f"(provider: '{provider}'). Check _PROVIDER_REGISTRY."
         )
-    return model_class(id=model_id, **kwargs)
+    return model_class(id=resolve_model_id(model_id, provider), **kwargs)
 
 
 # =============================================================================

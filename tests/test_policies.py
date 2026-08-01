@@ -537,6 +537,7 @@ class TestModelProviderPolicy:
             "ollama",
             "groq",
             "deepseek",
+            "moonshot",
             "mistral",
             "xai",
         ]:

@@ -6,6 +6,7 @@ A state-of-the-art agentic runtime built on Agno framework.
 
 from .durability import DurableExecutionPolicy
 from .factory import build_agent, build_team, build_workflow
+from .models import MODEL_ID_MAP, resolve_model_id
 from .policies import (
     AgentRole,
     AgentSpec,
@@ -39,6 +40,8 @@ __all__ = [
     "build_agent",
     "build_team",
     "build_workflow",
+    "MODEL_ID_MAP",
+    "resolve_model_id",
     "AgentSpec",
     "ContextPolicy",
     "ToolPolicy",

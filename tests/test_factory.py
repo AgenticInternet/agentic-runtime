@@ -291,6 +291,22 @@ class TestModelResolution:
         assert model is not None
         assert model.id == "google/gemini-3.6-flash"
 
+    def test_resolve_kimi_k3_alias_for_openrouter(self):
+        model = _resolve_model("kimi-k3", "openrouter")
+        assert model.id == "moonshotai/kimi-k3"
+
+    def test_resolve_deepseek_v4_flash_alias_for_openrouter(self):
+        model = _resolve_model("deepseek-v4-flash", "openrouter")
+        assert model.id == "deepseek/deepseek-v4-flash-0731"
+
+    def test_resolve_kimi_k3_with_moonshot_provider(self):
+        model = _resolve_model("kimi-k3", "moonshot", api_key="test-key")
+        assert model.id == "kimi-k3"
+
+    def test_resolve_deepseek_v4_flash_with_native_provider(self):
+        model = _resolve_model("deepseek-v4-flash", "deepseek", api_key="test-key")
+        assert model.id == "deepseek-v4-flash"
+
     def test_resolve_model_unknown_provider_raises(self):
         with pytest.raises(ValueError, match="Unknown model provider"):
             _resolve_model("test-model", cast(Any, "nonexistent_provider"))

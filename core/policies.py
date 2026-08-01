@@ -23,6 +23,7 @@ ModelProvider = Literal[
     "ollama",
     "groq",
     "deepseek",
+    "moonshot",
     "mistral",
     "xai",
 ]

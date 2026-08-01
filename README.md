@@ -5,7 +5,7 @@ A state-of-the-art agentic runtime built on the [Agno](https://github.com/agno-a
 ## Features
 
 - **Agentic Coding** - File operations, code search, and git integration for autonomous coding tasks
-- **Portable Model Providers** - Switch between OpenRouter, OpenAI, Anthropic, Google, Ollama, Groq, DeepSeek, Mistral, and xAI via policy
+- **Portable Model Providers** - Switch between OpenRouter, OpenAI, Anthropic, Google, Ollama, Groq, DeepSeek, Moonshot, Mistral, and xAI via policy
 - **Code Execution** - Configurable sandbox policy with Daytona support today and explicit local or Docker modes
 - **Multi-Agent Teams** - Coordinate multiple specialized agents with leader delegation
 - **Workflows** - Orchestrate complex multi-step tasks with dependencies
@@ -250,6 +250,30 @@ spec = AgentSpec(
 - `storage.db_file` defaults to `tmp/agents.db`
 - `storage.db_url` is reserved for future remote database support and currently raises if configured
 
+### Current Model Aliases
+
+Portable aliases map to provider-specific IDs when the agent is built:
+
+| Alias | OpenRouter ID | Native provider |
+|-------|---------------|-----------------|
+| `kimi-k3` | `moonshotai/kimi-k3` | `moonshot` / `kimi-k3` |
+| `deepseek-v4-flash` | `deepseek/deepseek-v4-flash-0731` | `deepseek` / `deepseek-v4-flash` |
+
+```python
+from core import AgentSpec, ModelProviderPolicy, build_agent
+
+# Uses moonshotai/kimi-k3 through the default OpenRouter provider.
+kimi = build_agent(AgentSpec(model_id="kimi-k3"))
+
+# Uses DeepSeek's native API and model ID.
+deepseek = build_agent(
+    AgentSpec(
+        model_id="deepseek-v4-flash",
+        model_provider=ModelProviderPolicy(provider="deepseek"),
+    )
+)
+```
+
 ## Presets
 
 Use convenience functions for common configurations:
@@ -412,6 +436,8 @@ OPENROUTER_API_KEY=...    # Use when model_provider.provider="openrouter"
 OPENAI_API_KEY=...        # Use when model_provider.provider="openai"
 ANTHROPIC_API_KEY=...     # Use when model_provider.provider="anthropic"
 GOOGLE_API_KEY=...        # Use when model_provider.provider="google"
+DEEPSEEK_API_KEY=...      # Use when model_provider.provider="deepseek"
+MOONSHOT_API_KEY=...      # Use when model_provider.provider="moonshot"
 DAYTONA_API_KEY=...       # Required when codeact.sandbox="daytona"
 DAYTONA_API_URL=...       # Optional custom Daytona endpoint
 ```
