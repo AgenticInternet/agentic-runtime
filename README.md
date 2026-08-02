@@ -1,5 +1,7 @@
 # Agentic Runtime
 
+[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/AgenticInternet/agentic-runtime)
+
 A state-of-the-art agentic runtime built on the [Agno](https://github.com/agno-agi/agno) framework with portable model providers, configurable sandbox execution, MCP support, RAG, multi-agent teams, and more.
 
 ## Features
