@@ -16,11 +16,13 @@ import os
 from dotenv import load_dotenv
 
 from core import build_agent
+from core.cli import configure_cli_logging, stream_response
 from core.policies import (
     AgentSpec,
     CodeActPolicy,
     McpPolicy,
     ModelProviderPolicy,
+    StoragePolicy,
     SystemPromptPolicy,
 )
 
@@ -46,12 +48,15 @@ def _github_branch() -> str:
     return os.getenv("GITHUB_REPO_BRANCH", "main")
 
 
-def create_sandbox_coding_agent(model_id: str = "anthropic/claude-sonnet-5"):
+def create_sandbox_coding_agent(
+    model_id: str = "anthropic/claude-sonnet-5", *, storage: StoragePolicy | None = None
+):
     """Create a coding agent that executes through the runtime's Daytona policy."""
     spec = AgentSpec(
         name="agentic_coding_agent",
         model_id=model_id,
         model_provider=ModelProviderPolicy(provider="openrouter"),
+        storage=storage if storage is not None else StoragePolicy(),
         codeact=CodeActPolicy(
             enabled=True,
             sandbox="daytona",
@@ -67,8 +72,8 @@ def create_sandbox_coding_agent(model_id: str = "anthropic/claude-sonnet-5"):
 
 
 def _run_prompt(prompt: str) -> None:
-    agent = create_sandbox_coding_agent()
-    agent.print_response(prompt, stream=True)
+    if not stream_response(create_sandbox_coding_agent(), prompt):
+        raise SystemExit(1)
 
 
 def main() -> None:
@@ -154,15 +159,15 @@ def example_interactive() -> None:
     print("Type 'quit' to exit")
     print("=" * 70)
 
-    agent.print_response(
+    stream_response(
+        agent,
         f"Clone {github_repo} to /home/daytona/repo and show the directory structure",
-        stream=True,
     )
 
     while True:
         try:
             user_input = input("\n> ").strip()
-        except KeyboardInterrupt:
+        except (EOFError, KeyboardInterrupt):
             print("\nGoodbye!")
             break
 
@@ -172,7 +177,26 @@ def example_interactive() -> None:
         if not user_input:
             continue
 
-        agent.print_response(user_input, stream=True)
+        stream_response(agent, user_input)
+
+
+def serve_api(port: int) -> None:
+    """Serve the coding agent through Agno's native REST and SSE routes."""
+    security_key = os.getenv("OS_SECURITY_KEY")
+    if not security_key or not security_key.strip():
+        raise SystemExit("Set OS_SECURITY_KEY to a local bearer token before starting API mode.")
+
+    from agno.os import AgentOS
+    from agno.os.settings import AgnoAPISettings
+    from uvicorn import run
+
+    agent = create_sandbox_coding_agent(storage=StoragePolicy(db_file="tmp/coding-api.db"))
+    agent.id = "agentic-coding-agent"
+    agent_os = AgentOS(
+        agents=[agent], settings=AgnoAPISettings(os_security_key=security_key), telemetry=False
+    )
+    # Do not let Agno's AGENT_OS_HOST environment override expose this local tool runner.
+    run(agent_os.get_app(), host="127.0.0.1", port=port)
 
 
 if __name__ == "__main__":
@@ -181,7 +205,7 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--mode",
-        choices=["analyze", "refactor", "test", "feature", "interactive"],
+        choices=["analyze", "refactor", "test", "feature", "interactive", "api"],
         default="analyze",
         help="Example mode to run",
     )
@@ -197,6 +221,7 @@ if __name__ == "__main__":
         default="main",
         help="Branch to clone (default: main)",
     )
+    parser.add_argument("--port", type=int, default=7777, help="Local port for API mode")
 
     args = parser.parse_args()
 
@@ -205,6 +230,7 @@ if __name__ == "__main__":
     if args.branch:
         os.environ["GITHUB_REPO_BRANCH"] = args.branch
 
+    configure_cli_logging()
     if args.mode == "analyze":
         main()
     elif args.mode == "refactor":
@@ -215,3 +241,5 @@ if __name__ == "__main__":
         example_feature_implementation()
     elif args.mode == "interactive":
         example_interactive()
+    elif args.mode == "api":
+        serve_api(args.port)

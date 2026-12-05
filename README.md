@@ -166,6 +166,124 @@ agent.print_response(
 )
 ```
 
+### Long-Running Conversations
+
+Conversation compaction is enabled by default for agents and team leaders. Use
+`ContextPolicy(enable_compaction=False)` to opt out. Full session history search is a separate opt-in:
+
+```python
+from core import AgentSpec, CodeActPolicy, ContextPolicy, build_agent
+
+agent = build_agent(AgentSpec(
+    session_id="project-notes",
+    codeact=CodeActPolicy(enabled=False),
+    context=ContextPolicy(
+        search_chat_history=True,
+        enable_session_summaries=False,
+    ),
+))
+```
+
+- **Compaction** summarizes older turns when the provider reports a context overflow, or when
+  you call `agent.compact()` or `team.compact()` on a session with enough history. SQLite and
+  PostgreSQL preserve the original transcript. Agno exposes `search_compacted_history` for folded
+  turns. Summarization uses the configured model and can add a model call. Disable session
+  summaries if you don't want a separate rolling summary.
+- **History search** gives the model a read-only `search_chat_history` tool for earlier turns in
+  the current session, including turns outside the recent-history window. It doesn't search
+  other sessions. Reuse the same `session_id`, `user_id`, and database to resume a conversation.
+- **Teams** apply these settings to the leader, not to individual members. Teams use the spec's
+  session identity and replay the last three runs by default. Set `add_history_to_context=False`
+  to disable replay, or `num_history_runs` to change the window. If you disable both compaction
+  and history search, the factory leaves replay to Agno's team defaults.
+
+On Agno 3.3, `ReasoningPolicy` uses `ReasoningTools` unless a native `reasoning_model` is
+configured for `basic` or `extended` mode. Choose a reasoning model supported by the spec's provider.
+
+## Harness Integrations
+
+**Skills.** `SkillsPolicy(enabled=True, paths=["skills"])` gives agents, team leaders, and team
+members Agno's native skill tools. The model sees skill descriptions up front and can load the
+full instructions and references on demand. Relative paths resolve from `coding.workspace_root`
+when coding is enabled. Load only trusted skill directories: Agno can run their scripts locally,
+outside the Daytona sandbox.
+
+**MCP.** Use `McpPolicy(enabled=True, transport="stdio", command="python server.py")` for a trusted
+local server, or set `url` for Streamable HTTP or SSE. Configure `servers=[McpServerConfig(...)]`
+for multiple endpoints. `include_tools` limits the published tools; `auth_token` supplies an HTTP
+bearer token and is omitted from serialized specs. In standalone apps, use
+`async with mcp_tools_lifespan(agent.tools or [])` from `core.tools` around `await agent.arun(...)`.
+See [`examples/04_mcp_agent.py`](examples/04_mcp_agent.py) for a complete example.
+
+**Memory and learning.** `ContextPolicy(agentic_memory=True)` lets the model choose when to update
+native Agno memory instead of extracting it automatically after each standalone agent run.
+`LearningPolicy(user_profile="agentic", user_memory="agentic", session_context=True)` uses Agno's
+LearningMachine for structured user profiles, long-term user memories, and per-session context.
+Learning is opt-in for agents and team leaders. Profiles and memories can use `"always"` or
+`"agentic"`; session context uses automatic extraction. Enabling LearningMachine user memory
+replaces legacy memory updates so the runtime does not write both. Set an application-specific
+`user_id` for each user; use a distinct `session_id` per conversation.
+
+**Storage and workflows.** SQLite remains the default. Install `uv sync --extra postgres` and
+use `StoragePolicy(backend="postgres", db_url=os.environ["DATABASE_URL"])` for PostgreSQL. The DSN
+is not serialized. If using this runtime's durable agent journal with PostgreSQL, configure a
+separate SQLite `durability.journal_db_file`. Workflow steps can run an agent, team, or named
+function. `depends_on` orders steps, and `max_retries` counts retries after the first attempt.
+`parallel_execution=True` groups independent steps into Agno `Parallel` blocks. Use
+`stop_on_failure=False` for those blocks: Agno reports each failed branch without aborting the
+group. Downstream steps can retrieve named branch outputs with `StepInput.get_step_content(name)`.
+
+**Tracing and evals.** Run a credential-free eval that checks tool execution and answer content:
+
+```bash
+uv run python examples/11_offline_eval_harness.py
+HARNESS_DEMO_FAILURE=1 uv run python examples/11_offline_eval_harness.py
+HARNESS_TRACE_DB=./traces.db uv run --extra tracing python examples/11_offline_eval_harness.py
+```
+
+The intentional failure exits nonzero. The third command uses Agno's process-wide OpenTelemetry
+setup at application startup and writes traces to SQLite. Traces can include model inputs and
+tool data; choose a destination with appropriate access controls. Building agents does not
+initialize tracing.
+
+### Human approval for tools
+
+Set `AgentSpec.tools` to `ToolPolicy(require_confirmation_for=["write_file", "edit_file",
+"git_add", "git_commit"])` to pause before the named tools run. The list is empty by default.
+For built-in file and Git writes, `CodingPolicy(require_confirmation_for_destructive=True)` is
+an opt-in shortcut for the same four tools.
+Use exact tool names; add any enabled tools that can perform the same sensitive action, such as
+`run_code`, `run_shell_command`, `get_skill_script`, or a mutating MCP tool. Unlisted tools are
+unchanged. The policy applies to tools configured by this runtime, including tools on team
+members and skills on team leaders. For tools you add yourself, use Agno's
+`@tool(requires_confirmation=True)` directly.
+
+Agno returns a paused run with the tool name and arguments. Show those details to an authorized
+human, and resume the same run with their decision. For example, with a factory-built `agent`:
+
+```python
+result = agent.run("Update notes.txt with the reviewed text.")
+while result.is_paused:
+    requirements = result.requirements or []
+    if not requirements or not all(req.needs_confirmation for req in requirements):
+        raise RuntimeError("This run needs a different kind of human input")
+    for req in requirements:
+        call = req.tool_execution
+        print(call.tool_name, call.tool_args)
+        if input("Approve this call? [y/N] ").strip().lower() == "y":
+            req.confirm()
+        else:
+            req.reject("Declined by reviewer")
+    result = agent.continue_run(
+        run_id=result.run_id, session_id=result.session_id, requirements=requirements
+    )
+```
+
+In an async app, use `arun()` and `acontinue_run()`. The application is responsible for
+authenticating the reviewer and applying their decision to the original stored call. Do not
+accept replacement tool names or arguments from the client. This policy is not supported with
+the runtime's separate durable runner; use native Agno run continuation instead.
+
 ## Configuration
 
 All configuration is done through `AgentSpec` and its policies:
@@ -250,7 +368,7 @@ spec = AgentSpec(
 - `model_provider.provider` defaults to `openrouter` for backward compatibility
 - `codeact.sandbox` defaults to `daytona`; `local` disables sandbox tools and `docker` is reserved for future implementation
 - `storage.db_file` defaults to `tmp/agents.db`
-- `storage.db_url` is reserved for future remote database support and currently raises if configured
+- `storage.db_url` is required when `storage.backend="postgres"`
 
 ### Current Model Aliases
 
@@ -334,6 +452,7 @@ See the `examples/` directory for complete examples:
 | `08_multi_agent_team.py` | Multi-agent coordination |
 | `09_agentic_coding_agent.py` | Agentic coding through `AgentSpec` + Daytona sandbox |
 | `10_xlsx_skill_agent.py` | Validate a workbook with the xlsx skill |
+| [`12_compaction_and_approval.py`](examples/12_compaction_and_approval.py) | Live conversation compaction and interactive approval over OpenRouter |
 
 ```bash
 # Run basic example
@@ -356,10 +475,33 @@ uv run python examples/10_xlsx_skill_agent.py
 
 The xlsx skill example expects the skill at `~/.agents/skills/xlsx` by default and looks for LibreOffice via `soffice`, `SOFFICE_BIN`, or `--soffice-path`.
 
+### Serve the coding agent locally
+
+The coding and conversational CLIs stream plain answer text instead of redrawing panels. For a programmatic client, the coding example also exposes Agno's native AgentOS FastAPI routes, including JSON responses, Server-Sent Events (SSE), and OpenAPI docs.
+
+On your machine, configure `DAYTONA_API_KEY` and `OPENROUTER_API_KEY` as for the coding CLI. Start the API with a separate bearer token:
+
+```bash
+export OS_SECURITY_KEY="$(openssl rand -hex 32)"
+uv run --locked --extra api python examples/09_agentic_coding_agent.py --mode api --port 7777
+```
+
+In a second local terminal with the same `OS_SECURITY_KEY`, send a message:
+
+```bash
+curl --no-buffer --fail-with-body http://127.0.0.1:7777/agents/agentic-coding-agent/runs \
+  -H "Authorization: Bearer $OS_SECURITY_KEY" \
+  -F 'message=What can you help with?' \
+  -F 'session_id=local-demo' \
+  -F 'stream=true'
+```
+
+Use `stream=false` for JSON or visit `http://127.0.0.1:7777/docs` for the API reference. Reuse a session ID to continue a conversation. API sessions are stored separately in `tmp/coding-api.db`. This is a single-user, loopback-only development server with sandbox tools; do not expose it through a public proxy. `--repo` and `--branch` configure the CLI prompts, not the API: specify the repository in your API message if needed.
+
 ## Testing
 
 ```bash
-# Run all tests
+# Run the offline suite
 uv run pytest
 
 # Run with verbose output
@@ -368,6 +510,9 @@ uv run pytest -v
 # Run specific test file
 uv run pytest tests/test_policies.py
 ```
+
+The live Daytona conformance test is opt-in. With `DAYTONA_API_KEY` and `OPENROUTER_API_KEY`
+configured, run `RUN_DAYTONA_CONFORMANCE=1 uv run pytest tests/test_tool_call_conformance.py`.
 
 ## Architecture
 

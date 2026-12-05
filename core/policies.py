@@ -52,17 +52,21 @@ class ModelProviderPolicy(BaseModel):
 
 
 class StoragePolicy(BaseModel):
-    """Policy for session / run state storage backend.
+    """Policy for Agno session, memory, and run storage."""
 
-    Currently supports SQLite. ``db_url`` is reserved for future Postgres
-    or other remote database support.
-    """
-
-    backend: Literal["sqlite"] = "sqlite"
+    backend: Literal["sqlite", "postgres"] = "sqlite"
     db_file: str = Field(default="tmp/agents.db", min_length=1)
-    db_url: Optional[str] = None
+    db_url: Optional[SecretStr] = Field(default=None, exclude=True, repr=False)
 
     model_config = {"extra": "forbid"}
+
+    @model_validator(mode="after")
+    def _check_postgres_url(self) -> "StoragePolicy":
+        if self.backend == "postgres" and not self.db_url:
+            raise ValueError("storage.db_url is required for PostgreSQL")
+        if self.backend == "sqlite" and self.db_url is not None:
+            raise ValueError("storage.db_url is only used with the postgres backend")
+        return self
 
 
 # =============================================================================
@@ -77,6 +81,19 @@ class ContextPolicy(BaseModel):
     enable_session_summaries: bool = True
     add_history_to_context: bool = True
     num_history_runs: int = Field(default=3, ge=0)
+    enable_compaction: bool = True
+    search_chat_history: bool = False
+    agentic_memory: bool = False
+
+    model_config = {"extra": "forbid"}
+
+
+class LearningPolicy(BaseModel):
+    """Opt in to Agno's persistent LearningMachine stores."""
+
+    user_profile: Literal["off", "always", "agentic"] = "off"
+    user_memory: Literal["off", "always", "agentic"] = "off"
+    session_context: bool = False
 
     model_config = {"extra": "forbid"}
 
@@ -93,6 +110,9 @@ class ToolPolicy(BaseModel):
     max_retries: int = Field(default=2, ge=0)
     max_result_chars: int = Field(default=16_000, gt=0)
     error_strategy: Literal["structured", "raise"] = "structured"
+    require_confirmation_for: List[str] = Field(
+        default_factory=list, description="Names of runtime tools that require human confirmation"
+    )
 
     model_config = {"extra": "forbid"}
 
@@ -136,12 +156,28 @@ class McpServerConfig(BaseModel):
     """Configuration for a single MCP server."""
 
     name: str = Field(..., min_length=1)
-    url: str = Field(..., min_length=1)
     transport: Literal["stdio", "sse", "streamable-http"] = "streamable-http"
+    url: Optional[str] = None
+    command: Optional[str] = None
     enabled: bool = True
-    auth_token: Optional[str] = None
+    auth_token: Optional[SecretStr] = Field(default=None, exclude=True, repr=False)
+    include_tools: Optional[List[str]] = None
 
     model_config = {"extra": "forbid"}
+
+    @field_validator("url", "command")
+    @classmethod
+    def _strip_connection_value(cls, value: Optional[str]) -> Optional[str]:
+        return (value.strip() or None) if value is not None else None
+
+    @model_validator(mode="after")
+    def _check_transport(self) -> "McpServerConfig":
+        if self.enabled:
+            if self.transport == "stdio" and (not self.command or self.url or self.auth_token):
+                raise ValueError("stdio MCP requires command, without url or auth_token")
+            if self.transport != "stdio" and (not self.url or self.command):
+                raise ValueError("HTTP MCP requires url, without command")
+        return self
 
 
 class McpPolicy(BaseModel):
@@ -150,6 +186,9 @@ class McpPolicy(BaseModel):
     enabled: bool = False
     transport: Literal["stdio", "sse", "streamable-http"] = "streamable-http"
     url: Optional[str] = None
+    command: Optional[str] = None
+    auth_token: Optional[SecretStr] = Field(default=None, exclude=True, repr=False)
+    include_tools: Optional[List[str]] = None
 
     # Multi-server support
     servers: List[McpServerConfig] = Field(default_factory=list)
@@ -165,18 +204,24 @@ class McpPolicy(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    @field_validator("url")
+    @field_validator("url", "command")
     @classmethod
-    def _strip_url(cls, value: Optional[str]) -> Optional[str]:
-        return value.strip() if isinstance(value, str) else value
+    def _strip_connection_value(cls, value: Optional[str]) -> Optional[str]:
+        return (value.strip() or None) if value is not None else None
 
-    @field_validator("url")
-    @classmethod
-    def _require_url_if_enabled(cls, value: Optional[str], info):
-        # URL is required if enabled and no servers are configured
-        if info.data.get("enabled") and not value and not info.data.get("servers"):
-            raise ValueError("mcp.url is required when MCP is enabled (or configure servers)")
-        return value
+    @model_validator(mode="after")
+    def _check_connection(self) -> "McpPolicy":
+        if not self.enabled:
+            return self
+        if self.servers:
+            if self.url or self.command or self.auth_token or self.include_tools is not None:
+                raise ValueError("Configure either one MCP connection or a list of servers")
+        elif self.transport == "stdio":
+            if not self.command or self.url or self.auth_token:
+                raise ValueError("stdio MCP requires command, without url or auth_token")
+        elif not self.url or self.command:
+            raise ValueError("HTTP MCP requires url, without command")
+        return self
 
 
 # =============================================================================
@@ -247,7 +292,7 @@ class ReasoningPolicy(BaseModel):
 
     # Model configuration
     reasoning_model: Optional[str] = Field(
-        default=None, description="Dedicated model for reasoning (uses main model if None)"
+        default=None, description="Native reasoning model; uses ReasoningTools if unset"
     )
 
     # Reasoning tools configuration
@@ -304,7 +349,7 @@ class CodingPolicy(BaseModel):
 
     # Safety settings
     require_confirmation_for_destructive: bool = Field(
-        default=True, description="Require confirmation for destructive operations"
+        default=False, description="Require human confirmation for file and Git writes"
     )
     backup_before_edit: bool = Field(
         default=False, description="Create backup before editing files"
@@ -499,17 +544,11 @@ class WorkflowStep(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    @field_validator("agent_name")
-    @classmethod
-    def _validate_executor(cls, value, info):
-        # At least one executor must be set
-        agent = value
-        team = info.data.get("team_name")
-        func = info.data.get("function_name")
-        if not any([agent, team, func]):
-            # This will be validated at runtime when all fields are available
-            pass
-        return value
+    @model_validator(mode="after")
+    def _validate_executor(self) -> "WorkflowStep":
+        if sum(bool(name) for name in (self.agent_name, self.team_name, self.function_name)) != 1:
+            raise ValueError("each workflow step requires exactly one executor")
+        return self
 
 
 class WorkflowPolicy(BaseModel):
@@ -601,6 +640,7 @@ class AgentSpec(BaseModel):
 
     # Core policies
     context: ContextPolicy = Field(default_factory=ContextPolicy)
+    learning: LearningPolicy = Field(default_factory=LearningPolicy)
     tools: ToolPolicy = Field(default_factory=ToolPolicy)
     system_prompt: SystemPromptPolicy = Field(default_factory=SystemPromptPolicy)
 

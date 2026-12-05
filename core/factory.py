@@ -5,13 +5,20 @@ Factory functions for building agents, teams, and workflows.
 """
 
 import importlib
+from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Union
 from uuid import uuid4
 
 from agno.agent import Agent
+from agno.db.base import BaseDb
 from agno.db.sqlite import SqliteDb
+from agno.learn import LearningMachine, LearningMode, UserMemoryConfig, UserProfileConfig
+from agno.skills import LocalSkills, Skills
 from agno.team import Team
+from agno.tools import Toolkit
+from agno.tools.function import Function
+from agno.workflow.parallel import Parallel
 from agno.workflow.step import Step
 from agno.workflow.workflow import Workflow
 from dotenv import load_dotenv
@@ -91,23 +98,66 @@ def _resolve_model(model_id: str, provider: ModelProvider = "openrouter", **kwar
 # =============================================================================
 
 
-def _resolve_db(spec: AgentSpec) -> SqliteDb:
+def _resolve_db(spec: AgentSpec) -> BaseDb:
     """Create a database instance from the storage policy."""
     storage = spec.storage
-    if storage.db_url is not None:
-        raise NotImplementedError(
-            "Remote database support via storage.db_url is not yet implemented. "
-            "Use storage.db_file for SQLite storage."
-        )
-    if storage.backend == "sqlite":
-        Path(storage.db_file).parent.mkdir(parents=True, exist_ok=True)
-        return SqliteDb(db_file=storage.db_file)
-    raise ValueError(f"Unsupported storage backend: {storage.backend}")
+    if storage.backend == "postgres":
+        db_url = storage.db_url
+        if not db_url:
+            raise ValueError("storage.db_url is required for PostgreSQL")
+        try:
+            from agno.db.postgres import PostgresDb
+            from agno.db.postgres.engine import create_postgres_engine
+
+            engine = create_postgres_engine(db_url.get_secret_value())
+        except ImportError as exc:
+            raise ImportError("PostgreSQL storage requires the 'postgres' extra") from exc
+        return PostgresDb(db_engine=engine)
+
+    Path(storage.db_file).parent.mkdir(parents=True, exist_ok=True)
+    return SqliteDb(db_file=storage.db_file)
 
 
 # =============================================================================
 # Internal Builders
 # =============================================================================
+
+
+def _agent_confirmation_names(spec: AgentSpec) -> List[str]:
+    names = spec.tools.require_confirmation_for
+    if spec.coding.enabled and spec.coding.require_confirmation_for_destructive:
+        return [*names, "write_file", "edit_file", "git_add", "git_commit"]
+    return names
+
+
+def _require_tool_confirmation(tools: List[Any], names: List[str]) -> List[Any]:
+    if not names:
+        return tools
+    for index, tool in enumerate(tools):
+        if isinstance(tool, Toolkit):
+            for function in (*tool.functions.values(), *tool.async_functions.values()):
+                if function.name in names:
+                    function.requires_confirmation = True
+        elif isinstance(tool, Function) and tool.name in names:
+            # Some functions (like healthcheck) are shared across factory calls.
+            tools[index] = tool.model_copy()
+            tools[index].requires_confirmation = True
+    return tools
+
+
+class _ConfirmationSkills(Skills):
+    """Apply the policy when Agno creates the skill tools for a run."""
+
+    def __init__(self, loaders: List[LocalSkills], names: List[str]):
+        super().__init__(loaders=loaders)
+        self._confirmation_names = names.copy()
+
+    def get_tools(self) -> List[Function]:
+        tools = super().get_tools()
+        for function in tools:
+            if function.name in self._confirmation_names:
+                function.requires_confirmation = True
+        return tools
 
 
 def _build_tools(spec: AgentSpec) -> List[Any]:
@@ -125,27 +175,20 @@ def _build_tools(spec: AgentSpec) -> List[Any]:
     if spec.knowledge.enabled:
         tools.extend(build_knowledge_tools(spec))
 
-    if spec.reasoning.enabled and spec.reasoning.mode == "tools":
+    if spec.reasoning.enabled and (spec.reasoning.mode == "tools" or not spec.reasoning.reasoning_model):
         tools.extend(build_reasoning_tools(spec))
 
     if spec.coding.enabled:
         tools.extend(build_coding_tools(spec))
         tools.extend(build_git_tools(spec))
 
-    return tools
+    return _require_tool_confirmation(tools, _agent_confirmation_names(spec))
 
 
-def _build_skills(spec: AgentSpec) -> Optional[Any]:
+def _build_skills(spec: AgentSpec) -> Optional[Skills]:
     """Build Agno skills from local filesystem loaders."""
     if not spec.skills.enabled:
         return None
-
-    try:
-        from agno.skills import LocalSkills, Skills
-    except ImportError as exc:
-        raise ImportError(
-            "Skills support requires an Agno version that provides agno.skills"
-        ) from exc
 
     base_path = Path(spec.coding.workspace_root if spec.coding.enabled else ".").expanduser()
     loaders = []
@@ -161,7 +204,26 @@ def _build_skills(spec: AgentSpec) -> Optional[Any]:
 
         loaders.append(LocalSkills(str(resolved_path), validate=spec.skills.validate_on_load))
 
+    if spec.tools.require_confirmation_for:
+        return _ConfirmationSkills(loaders, spec.tools.require_confirmation_for)
     return Skills(loaders=loaders)
+
+
+def _build_learning(spec: AgentSpec) -> Optional[LearningMachine]:
+    policy = spec.learning
+    if policy.user_profile == policy.user_memory == "off" and not policy.session_context:
+        return None
+    return LearningMachine(
+        user_profile=(
+            UserProfileConfig(mode=LearningMode(policy.user_profile))
+            if policy.user_profile != "off" else False
+        ),
+        user_memory=(
+            UserMemoryConfig(mode=LearningMode(policy.user_memory))
+            if policy.user_memory != "off" else False
+        ),
+        session_context=policy.session_context,
+    )
 
 
 def _build_tool_hooks(
@@ -180,11 +242,13 @@ def _build_tool_hooks(
     return hooks if hooks else None
 
 
-def _create_journal_engine(spec: AgentSpec, db: SqliteDb) -> Any:
+def _create_journal_engine(spec: AgentSpec, db: BaseDb) -> Any:
     """Create the SQLAlchemy engine for the durability journal."""
     if spec.durability.journal_db_file:
         Path(spec.durability.journal_db_file).parent.mkdir(parents=True, exist_ok=True)
         return create_engine(f"sqlite:///{spec.durability.journal_db_file}")
+    if not isinstance(db, SqliteDb):
+        raise ValueError("Non-SQLite storage requires durability.journal_db_file for the SQLite journal")
     return db.db_engine
 
 
@@ -213,7 +277,7 @@ def _model_kwargs(spec: AgentSpec) -> Dict[str, Any]:
 
 def build_agent(
     spec: AgentSpec,
-    db: Optional[SqliteDb] = None,
+    db: Optional[BaseDb] = None,
 ) -> Union[Agent, DurableAgent]:
     """
     Build an Agno Agent from specification.
@@ -228,6 +292,9 @@ def build_agent(
     Returns:
         Configured Agno Agent (or DurableAgent when durability is enabled)
     """
+    if spec.durability.enabled and _agent_confirmation_names(spec):
+        raise ValueError("Tool confirmation is not supported by the durable runner; use Agno continue_run")
+
     if db is None:
         db = _resolve_db(spec)
 
@@ -257,10 +324,18 @@ def build_agent(
         "user_id": spec.user_id,
         "session_id": spec.session_id,
         "instructions": instructions,
-        "enable_user_memories": spec.context.enable_user_memories,
+        "update_memory_on_run": (
+            spec.context.enable_user_memories
+            and not spec.context.agentic_memory
+            and spec.learning.user_memory == "off"
+        ),
+        "enable_agentic_memory": spec.context.agentic_memory and spec.learning.user_memory == "off",
+        "learning": _build_learning(spec),
         "enable_session_summaries": spec.context.enable_session_summaries,
         "add_history_to_context": spec.context.add_history_to_context,
         "num_history_runs": spec.context.num_history_runs,
+        "compaction": spec.context.enable_compaction,
+        "search_chat_history": spec.context.search_chat_history,
         "markdown": True,
     }
 
@@ -275,8 +350,10 @@ def build_agent(
     if tool_hooks:
         agent_kwargs["tool_hooks"] = tool_hooks
 
-    if spec.reasoning.enabled and spec.reasoning.mode in ("basic", "extended"):
-        agent_kwargs["reasoning"] = True
+    if spec.reasoning.enabled and spec.reasoning.mode != "tools" and spec.reasoning.reasoning_model:
+        agent_kwargs["reasoning_model"] = _resolve_model(
+            spec.reasoning.reasoning_model, spec.model_provider.provider, **mk
+        )
 
     if spec.structured_output.enabled and spec.output_schema:
         agent_kwargs["output_schema"] = spec.output_schema
@@ -301,8 +378,7 @@ def build_agent(
 def _build_team_member(
     role: AgentRole,
     spec: AgentSpec,
-    db: SqliteDb,
-    skills: Optional[Any] = None,
+    skills: Optional[Skills] = None,
 ) -> Agent:
     """Build a team member agent from role definition."""
     model_id = role.model_id or spec.model_id
@@ -324,7 +400,7 @@ def _build_team_member(
         "name": role.name,
         "role": role.role,
         "model": _resolve_model(model_id, spec.model_provider.provider, **mk),
-        "tools": member_tools,
+        "tools": _require_tool_confirmation(member_tools, spec.tools.require_confirmation_for),
         "instructions": role.instructions if role.instructions else None,
         "markdown": True,
     }
@@ -337,7 +413,7 @@ def _build_team_member(
 
 def build_team(
     spec: AgentSpec,
-    db: Optional[SqliteDb] = None,
+    db: Optional[BaseDb] = None,
 ) -> Team:
     """
     Build an Agno Team from specification.
@@ -356,7 +432,7 @@ def build_team(
         db = _resolve_db(spec)
 
     skills = _build_skills(spec)
-    members = [_build_team_member(role, spec, db, skills=skills) for role in spec.team.members]
+    members = [_build_team_member(role, spec, skills=skills) for role in spec.team.members]
 
     if not members:
         raise ValueError("Team must have at least one member")
@@ -370,10 +446,21 @@ def build_team(
         "model": _resolve_model(leader_model_id, spec.model_provider.provider, **mk),
         "members": members,
         "db": db,
+        "user_id": spec.user_id,
+        "session_id": spec.session_id,
+        "skills": skills,
+        "learning": _build_learning(spec),
+        "enable_agentic_memory": spec.context.agentic_memory and spec.learning.user_memory == "off",
         "share_member_interactions": spec.team.share_member_interactions,
         "show_members_responses": spec.team.show_members_responses,
+        "compaction": spec.context.enable_compaction,
+        "search_chat_history": spec.context.search_chat_history,
         "markdown": True,
     }
+
+    if spec.context.enable_compaction or spec.context.search_chat_history:
+        team_kwargs["add_history_to_context"] = spec.context.add_history_to_context
+        team_kwargs["num_history_runs"] = spec.context.num_history_runs
 
     if spec.name:
         team_kwargs["name"] = spec.name
@@ -401,7 +488,7 @@ def build_workflow(
     agents: Optional[Dict[str, Agent]] = None,
     teams: Optional[Dict[str, Team]] = None,
     functions: Optional[Dict[str, Callable]] = None,
-    db: Optional[SqliteDb] = None,
+    db: Optional[BaseDb] = None,
 ) -> Workflow:
     """
     Build an Agno Workflow from specification.
@@ -426,9 +513,27 @@ def build_workflow(
     teams = teams or {}
     functions = functions or {}
 
-    steps = []
+    steps: Dict[str, Step] = {}
+    dependencies = {step.name: step.depends_on for step in spec.workflow.steps}
+    if len(dependencies) != len(spec.workflow.steps):
+        raise ValueError("Workflow step names must be unique")
+    for name, required in dependencies.items():
+        unknown = set(required) - dependencies.keys()
+        if unknown:
+            raise ValueError(f"Workflow step '{name}' has unknown dependencies: {sorted(unknown)}")
+
+    graph = TopologicalSorter(dependencies)
+    try:
+        graph.prepare()
+    except CycleError as exc:
+        raise ValueError("Workflow dependencies contain a cycle") from exc
+
     for step_config in spec.workflow.steps:
-        step_kwargs: Dict[str, Any] = {"name": step_config.name}
+        step_kwargs: Dict[str, Any] = {
+            "name": step_config.name,
+            "max_retries": step_config.max_retries if step_config.retry_on_failure else 0,
+            "skip_on_failure": not spec.workflow.stop_on_failure,
+        }
 
         if step_config.description:
             step_kwargs["description"] = step_config.description
@@ -450,15 +555,37 @@ def build_workflow(
                 raise ValueError(
                     f"Function '{step_config.function_name}' not found for step '{step_config.name}'"
                 )
-            step_kwargs["function"] = functions[step_config.function_name]
+            step_kwargs["executor"] = functions[step_config.function_name]
         else:
             raise ValueError(f"Step '{step_config.name}' must have an agent, team, or function")
 
-        steps.append(Step(**step_kwargs))
+        step = Step(**step_kwargs)
+        # Preserve any @pause metadata that Agno loaded from function executors.
+        if spec.workflow.stop_on_failure:
+            step.human_review.on_error = "fail"
+        steps[step_config.name] = step
+
+    execution: List[Union[Step, Parallel]] = []
+    while graph.is_active():
+        ready = graph.get_ready()
+        batch = [steps[name] for name in ready]
+        if spec.workflow.parallel_execution and len(batch) > 1:
+            if spec.workflow.stop_on_failure:
+                raise ValueError("Agno parallel branches report failures without stopping; set stop_on_failure=False")
+            name = f"parallel_{len(execution) + 1}"
+            while name in steps:
+                name += "_"
+            execution.append(Parallel(*batch, name=name))
+        else:
+            execution.extend(batch)
+        graph.done(*ready)
 
     return Workflow(
         name=spec.workflow.name,
         description=spec.workflow.description,
         db=db,
-        steps=steps,
+        user_id=spec.user_id,
+        session_id=spec.session_id,
+        debug_mode=spec.observability.enabled and spec.observability.debug_mode,
+        steps=execution,
     )

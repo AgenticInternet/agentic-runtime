@@ -18,10 +18,12 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from core import build_agent
+from core.cli import configure_cli_logging, stream_response
 from core.policies import AgentSpec, CodeActPolicy, ContextPolicy
 
 
 def main():
+    configure_cli_logging()
     # Uses current MiniMax model for conversations: minimax/minimax-m3
     spec = AgentSpec(
         model_id="minimax/minimax-m3",
@@ -55,9 +57,9 @@ def main():
                 break
 
             print("\nAgent:", end=" ")
-            agent.print_response(user_input, stream=True)
+            stream_response(agent, user_input)
 
-        except KeyboardInterrupt:
+        except (EOFError, KeyboardInterrupt):
             print("\n\nSession interrupted. Goodbye!")
             break
 
