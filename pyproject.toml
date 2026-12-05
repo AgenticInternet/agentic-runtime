@@ -25,6 +25,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+api = ["agno[os]>=3.3.0,<4"]
 postgres = ["agno[postgres]>=3.3.0,<4"]
 tracing = ["opentelemetry-sdk", "openinference-instrumentation-agno"]
 # Knowledge/RAG dependencies

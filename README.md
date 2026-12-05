@@ -475,6 +475,29 @@ uv run python examples/10_xlsx_skill_agent.py
 
 The xlsx skill example expects the skill at `~/.agents/skills/xlsx` by default and looks for LibreOffice via `soffice`, `SOFFICE_BIN`, or `--soffice-path`.
 
+### Serve the coding agent locally
+
+The coding and conversational CLIs stream plain answer text instead of redrawing panels. For a programmatic client, the coding example also exposes Agno's native AgentOS FastAPI routes, including JSON responses, Server-Sent Events (SSE), and OpenAPI docs.
+
+On your machine, configure `DAYTONA_API_KEY` and `OPENROUTER_API_KEY` as for the coding CLI. Start the API with a separate bearer token:
+
+```bash
+export OS_SECURITY_KEY="$(openssl rand -hex 32)"
+uv run --locked --extra api python examples/09_agentic_coding_agent.py --mode api --port 7777
+```
+
+In a second local terminal with the same `OS_SECURITY_KEY`, send a message:
+
+```bash
+curl --no-buffer --fail-with-body http://127.0.0.1:7777/agents/agentic-coding-agent/runs \
+  -H "Authorization: Bearer $OS_SECURITY_KEY" \
+  -F 'message=What can you help with?' \
+  -F 'session_id=local-demo' \
+  -F 'stream=true'
+```
+
+Use `stream=false` for JSON or visit `http://127.0.0.1:7777/docs` for the API reference. Reuse a session ID to continue a conversation. API sessions are stored separately in `tmp/coding-api.db`. This is a single-user, loopback-only development server with sandbox tools; do not expose it through a public proxy. `--repo` and `--branch` configure the CLI prompts, not the API: specify the repository in your API message if needed.
+
 ## Testing
 
 ```bash
