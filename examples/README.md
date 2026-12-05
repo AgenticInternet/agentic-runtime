@@ -37,6 +37,7 @@ cp .env.example .env
 | 08 | `08_multi_agent_team.py` | Teams | Multi-agent coordination |
 | 09 | `09_agentic_coding_agent.py` | Coding | Agentic coding in Daytona |
 | 10 | `10_xlsx_skill_agent.py` | Skills | Validate a workbook with the xlsx skill |
+| 12 | [`12_compaction_and_approval.py`](12_compaction_and_approval.py) | Compaction, approval | Compact a live conversation and review a proposed file write |
 
 ## Running Examples
 
@@ -52,6 +53,17 @@ uv run python examples/10_xlsx_skill_agent.py
 ```
 
 Set `XLSX_SKILL_PATH` or pass `--skill-path` if your xlsx skill is not installed at `~/.agents/skills/xlsx`. For LibreOffice, the example checks `soffice` on `PATH`, `SOFFICE_BIN`, or `--soffice-path`.
+
+### Live compaction and approval
+
+Set `OPENROUTER_API_KEY` in the environment or in `.env`, then run from the project root:
+
+```bash
+uv run python examples/12_compaction_and_approval.py
+uv run python examples/12_compaction_and_approval.py --team
+```
+
+The example seeds a synthetic release conversation and asks the live model to compact it without forcing a context overflow. In agent mode, it reloads the paused run from SQLite, shows the proposed file write, and waits for your decision. Enter `y` to approve; Enter alone declines. `--team` shows how the team leader answers from compacted history instead. Use `--model` to select a different OpenRouter model that supports tool calls. The demo deletes its temporary workspace on exit and does not require Daytona.
 
 ## New Features (v0.2.0)
 

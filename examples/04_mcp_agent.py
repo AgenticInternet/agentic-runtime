@@ -5,10 +5,12 @@ Agent with Model Context Protocol (MCP) tools.
 Good for: External integrations, custom tool servers.
 
 Requirements:
-- MCP server URL configured
+- Set MCP_SERVER_URL to a Streamable HTTP MCP endpoint.
+- Set MCP_AUTH_TOKEN if the server requires a bearer token.
 """
 
 import asyncio
+import os
 import sys
 from pathlib import Path
 
@@ -20,6 +22,7 @@ load_dotenv()
 
 from core import build_agent
 from core.policies import AgentSpec, CodeActPolicy, McpPolicy
+from core.tools import mcp_tools_lifespan
 
 
 async def main():
@@ -29,12 +32,16 @@ async def main():
         mcp=McpPolicy(
             enabled=True,
             transport="streamable-http",
-            url="https://mcp-server-google-se-e9b57459.alpic.live",
+            url=os.environ["MCP_SERVER_URL"],
+            auth_token=os.environ.get("MCP_AUTH_TOKEN"),
         ),
     )
 
     agent = build_agent(spec)
-    await agent.aprint_response("Perform a search about the current groq situation with NVIDIA", stream=True)
+    async with mcp_tools_lifespan(agent.tools or []):
+        await agent.aprint_response(
+            "What can you do with the tools on this MCP server?", stream=True
+        )
 
 
 if __name__ == "__main__":

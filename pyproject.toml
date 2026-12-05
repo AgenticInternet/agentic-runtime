@@ -9,11 +9,10 @@ description = "State-of-the-art agentic runtime with Agno, OpenRouter, Daytona s
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-    "agno>=2.5.8",
+    "agno[mcp]>=3.3.0,<4",
     "agno-storage>=1.0",
     "daytona>=0.128.1",
     "daytona-sdk>=0.1.0",
-    "mcp>=1.25.0",
     "openai>=2.14.0",
     "openpyxl>=3.1.5",
     "pydantic>=2.6.0",
@@ -26,6 +25,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+postgres = ["agno[postgres]>=3.3.0,<4"]
+tracing = ["opentelemetry-sdk", "openinference-instrumentation-agno"]
 # Knowledge/RAG dependencies
 knowledge = [
     "lancedb>=0.17.0",

@@ -5,6 +5,8 @@ Observability hooks for monitoring and logging tool execution.
 """
 
 import time
+from asyncio import CancelledError
+from inspect import isawaitable
 from typing import Any, Callable, Dict, List
 
 from ..policies import AgentSpec
@@ -26,9 +28,38 @@ def build_tool_hooks(spec: AgentSpec) -> List[Callable]:
         hooks.append(_create_logger_hook(spec))
 
     if spec.observability.collect_metrics:
-        hooks.append(_create_metrics_hook(spec))
+        hooks.append(_create_metrics_hook())
 
     return hooks
+
+
+def _observe_call(
+    function_call: Callable,
+    arguments: Dict[str, Any],
+    on_finish: Callable[[Any, BaseException | None], None],
+) -> Any:
+    """Observe the result of Agno's sync or async middleware continuation."""
+    try:
+        result = function_call(**arguments)
+    except (Exception, CancelledError) as error:
+        on_finish(None, error)
+        raise
+
+    if isawaitable(result):
+        # Agno awaits this return value from sync hooks on its async tool path.
+        async def observe_async() -> Any:
+            try:
+                value = await result
+            except (Exception, CancelledError) as error:
+                on_finish(None, error)
+                raise
+            on_finish(value, None)
+            return value
+
+        return observe_async()
+
+    on_finish(result, None)
+    return result
 
 
 def _create_logger_hook(spec: AgentSpec) -> Callable:
@@ -57,17 +88,13 @@ def _create_logger_hook(spec: AgentSpec) -> Callable:
             logger.debug(f"[TOOL] Starting: {function_name}")
             logger.debug(f"[TOOL] Arguments: {arguments}")
 
-        # Start timer
-        start_time = time.time()
+        start_time = time.perf_counter()
 
-        try:
-            # Execute the function
-            result = function_call(**arguments)
-
-            # Calculate duration
-            duration = time.time() - start_time
-
-            # Log completion
+        def log_finish(result: Any, error: BaseException | None) -> None:
+            duration = time.perf_counter() - start_time
+            if error is not None:
+                logger.error(f"[TOOL] {function_name} failed after {duration:.2f}s: {error}")
+                return
             logger.info(f"[TOOL] {function_name} completed in {duration:.2f}s")
 
             if spec.observability.log_tool_results and spec.observability.debug_mode:
@@ -77,17 +104,12 @@ def _create_logger_hook(spec: AgentSpec) -> Callable:
                     result_str = result_str[:500] + "..."
                 logger.debug(f"[TOOL] Result: {result_str}")
 
-            return result
-
-        except Exception as e:
-            duration = time.time() - start_time
-            logger.error(f"[TOOL] {function_name} failed after {duration:.2f}s: {e}")
-            raise
+        return _observe_call(function_call, arguments, log_finish)
 
     return logger_hook
 
 
-def _create_metrics_hook(spec: AgentSpec) -> Callable:
+def _create_metrics_hook() -> Callable:
     """Create a metrics collection hook for tool calls."""
 
     # Simple in-memory metrics storage
@@ -109,30 +131,20 @@ def _create_metrics_hook(spec: AgentSpec) -> Callable:
         Returns:
             The result of the function call
         """
-        start_time = time.time()
-        success = True
-        error_msg = None
+        timestamp = time.time()
+        start_time = time.perf_counter()
 
-        try:
-            result = function_call(**arguments)
-            return result
-        except Exception as e:
-            success = False
-            error_msg = str(e)
-            raise
-        finally:
-            duration = time.time() - start_time
+        def record_finish(_result: Any, error: BaseException | None) -> None:
+            metrics.setdefault(function_name, []).append(
+                {
+                    "timestamp": timestamp,
+                    "duration_seconds": time.perf_counter() - start_time,
+                    "success": error is None,
+                    "error": str(error) if error is not None else None,
+                }
+            )
 
-            # Record metrics
-            if function_name not in metrics:
-                metrics[function_name] = []
-
-            metrics[function_name].append({
-                "timestamp": start_time,
-                "duration_seconds": duration,
-                "success": success,
-                "error": error_msg,
-            })
+        return _observe_call(function_call, arguments, record_finish)
 
     return metrics_hook
 
@@ -148,17 +160,17 @@ def create_delegation_hook() -> Callable:
         """Hook that logs team delegation events."""
         from agno.utils.log import logger
 
-        member_id = "unknown"
-        if function_name == "delegate_task_to_member":
-            member_id = arguments.get("member_id", "unknown")
-            task = arguments.get("task", "")[:100]
-            logger.info(f"[TEAM] Delegating to {member_id}: {task}...")
+        if function_name != "delegate_task_to_member":
+            return function_call(**arguments)
 
-        result = function_call(**arguments)
+        member_id = arguments.get("member_id", "unknown")
+        task = arguments.get("task", "")[:100]
+        logger.info(f"[TEAM] Delegating to {member_id}: {task}...")
 
-        if function_name == "delegate_task_to_member":
-            logger.info(f"[TEAM] Delegation to {member_id} completed")
+        def log_finish(_result: Any, error: BaseException | None) -> None:
+            if error is None:
+                logger.info(f"[TEAM] Delegation to {member_id} completed")
 
-        return result
+        return _observe_call(function_call, arguments, log_finish)
 
     return delegation_hook
